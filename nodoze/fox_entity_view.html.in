@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Fox · 告警实体关系图</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f3f6f8;color:#142d43;font:14px/1.55 system-ui,"PingFang SC","Microsoft YaHei",sans-serif}
+main{max-width:1410px;margin:auto;padding:32px clamp(16px,3vw,48px)}
+header,.row,nav,.bar,.page{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+header,.bar,.page{justify-content:space-between}
+header{margin-bottom:22px}
+h1,h2,p{margin:0}
+h1{font-size:26px;letter-spacing:.02em}
+h2{font-size:16px}
+small,.muted,footer{color:#526a7d;font-size:13px}
+b.num{color:#132f4a;font-size:18px;margin-right:4px;font-variant-numeric:tabular-nums}
+#stats{gap:24px}
+#facts{margin:-6px 0 18px;color:#31566a;line-height:1.8}
+#facts b{color:#08675c}
+button,input,select{font:inherit;color:inherit;background:white;border:1px solid #ced9e1;border-radius:8px;padding:7px 11px;min-width:0}
+button,select{cursor:pointer}
+button:hover:not(:disabled),button.active{background:#e7f4f1;border-color:#188576;color:#08675c}
+button:disabled{opacity:.38;cursor:default}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #f3ba4f;outline-offset:1px}
+button small{margin-left:6px}
+.layout{display:grid;grid-template-columns:244px minmax(0,1fr);gap:16px;margin-top:16px}
+aside,section{background:white;border:1px solid #dde5eb;border-radius:14px;overflow:hidden}
+aside{padding:16px 12px}
+input{width:100%;padding:10px}
+#hits{display:grid;gap:3px;margin:12px 0;grid-template-columns:minmax(0,1fr)}
+.hit{padding:7px 9px;text-align:left;border-color:transparent}
+.tag{font-size:12px;font-weight:650;color:var(--ink,#2c597d)}
+.ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.line{display:block;font-size:13px;line-height:1.5}
+.page{gap:4px;font-size:13px;color:#546d81}
+.page button{padding:3px 10px}
+.bar{padding:14px 18px;border-bottom:1px solid #e2eaf0}
+.legend{font-size:13px;display:inline-flex;gap:7px;align-items:center}
+.legend:before{content:"";width:24px;border-top:2px solid #148476}
+.legend.ctx:before{border-color:#926422;border-top-style:dashed}
+#stage{position:relative;display:grid;grid-template-columns:31% 26% 31%;justify-content:space-between;padding:18px;min-height:440px;background:radial-gradient(#dfe7ed 0.8px,transparent 0.9px) 0 0/18px 18px}
+#links{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.side,#focus{z-index:1;min-width:0}
+.side{display:flex;flex-direction:column}
+.stack{flex:1;display:grid;grid-template-columns:minmax(0,1fr);align-content:space-evenly;gap:10px;margin:12px 0}
+.card{display:block;text-align:left;padding:10px 12px;border-left:3px solid var(--ink);box-shadow:0 2px 4px #17335808;min-width:0}
+.rel{margin-top:5px;font-size:12px;color:#087265;font-weight:600;overflow-wrap:anywhere}
+.rel.bg{color:#855a1c}
+#focus{align-self:center;border-radius:12px;background:#153650;color:white;padding:17px 14px;overflow-wrap:anywhere;box-shadow:0 8px 22px #162b4217}
+#focus .tag{color:#9ae6d3}
+#focus .line{font-size:14px;margin-top:5px}
+#focus .sub{color:#c9d9e6;margin-top:12px;font-size:12px}
+.empty{font-size:13px;text-align:center;color:#657888;background:white;padding:12px 0}
+footer{border-top:1px solid #e2eaf0;padding:14px 18px}
+footer p+p{margin-top:5px}
+details{padding:14px 18px;border-top:1px solid #dde5eb}
+summary{font-weight:650;cursor:pointer;color:#11655d}
+.scroll{overflow-x:auto;margin:8px 0}
+table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums;text-align:left;white-space:nowrap}
+th,td{padding:6px 9px;border-bottom:1px solid #e3ebf0}
+th{background:#eff5f7;color:#495e71}
+tr:hover{background:#f1faf7}
+@media(max-width:1020px){.layout{grid-template-columns:minmax(0,1fr)}aside{order:2}#hits{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:710px){main{padding:16px 10px}#stage{grid-template-columns:1fr;gap:14px;padding:14px;min-height:0}#focus{order:-1}#links{display:none}#hits{grid-template-columns:1fr 1fr}#stats{gap:10px}h1{font-size:22px}.bar{padding:12px}button{padding:6px 8px}}
+</style></head>
+<body><main>
+<header><h1>Fox <span style="color:#97aebd">/</span> 告警实体关系图</h1><div class="row muted" id="stats"></div></header>
+<p id="facts"></p>
+<nav id="kinds" aria-label="选择实体类型"></nav>
+<div class="layout">
+<aside>
+<input id="search" aria-label="查找实体" placeholder="搜索地址、PID、路径或 #编号">
+<div id="hits"></div><div id="hitpage" class="page"></div>
+</aside>
+<section>
+<div class="bar">
+<div class="row"><button id="back">← 返回</button><h2>一跳邻域</h2>
+<select id="examples" aria-label="查看示例节点"><option value="">查看示例</option></select></div>
+<div class="row"><span class="legend">行为</span><span class="legend ctx">上下文</span>
+<select id="layer" aria-label="显示关系"><option value="all">全部关系</option><option value="0">仅行为</option><option value="1">仅上下文</option></select></div>
+</div>
+<div id="stage">
+<svg id="links" aria-hidden="true"><defs>
+<marker id="solid" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 0 L 10 5 L 0 10 Z" fill="#148476"/></marker>
+<marker id="dash" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 0 L 10 5 L 0 10 Z" fill="#926422"/></marker>
+</defs><g id="lines"></g></svg>
+<div class="side" id="incoming"></div><div id="focus" aria-live="polite"></div><div class="side" id="outgoing"></div>
+</div>
+<details id="records" hidden open>
+<summary id="recordTitle"></summary>
+<div class="scroll"><table><thead><tr><th>时间（UTC）</th><th>aid</th><th>action</th><th>event_label</th><th>audit 序号</th></tr></thead><tbody id="rows"></tbody></table></div>
+<div class="page"><small>按时间、aid 排序。aid 对应 fox_alerts.txt 跳过表头后的记录号。副本指向首次记录。此表包含未成边的进程告警。</small><div class="page" id="recordPage"></div></div>
+</details>
+<footer><p>点击任一实体查看相邻关系。相同方向、关系和层级的边合并计数，每侧按边数排序并分页。编号用于在本图内定位。</p>
+<p>虚线表示背景关联。Web 访问的服务端由日志主机推断。一次网络告警经过 Netflow 拆成两段，沿箭头连通不能证明因果。</p>
+<p>入图告警按产生边的记录计数，已合并配对的 IDS 副本和相同的邮件登录记录。进程用主机 IP 和 PID 标识，同一 PID 可能被复用。</p></footer>
+</section></div>
+</main>
+<script type="application/json" id="fox">__FOX_DATA__</script>
+<script>
+'use strict';
+const data=JSON.parse(document.getElementById('fox').textContent);
+const $=id=>document.getElementById(id),num=n=>n.toLocaleString('zh-CN');
+const colors={IP:'#116d92',Netflow:'#10776c',User:'#a05020',File:'#875694',Process:'#4056a6'};
+function el(tag,cls,text){
+ const e=document.createElement(tag);e.className=cls;
+ if(text!==undefined)e.textContent=text;
+ return e;
+}
+function btn(text,click,disabled=false){
+ const b=el('button','',text);b.onclick=click;b.disabled=disabled;return b;
+}
+const index=new Map(),counts=new Map();
+for(const [id,kind,v] of data.nodes){
+ const parts=kind==='Netflow'?[v[0]+' : '+v[1],'→ '+v[2]+' : '+v[3]]:kind==='Process'?[v[0],'PID '+v[1]]:v;
+ const name=parts.join(' ');
+ index.set(id,{id,kind,parts,name,query:('#'+id+' '+kind+' '+name).toLowerCase(),ins:[],outs:[]});
+ counts.set(kind,(counts.get(kind)||0)+1);
+}
+let total=0;
+for(const e of data.edges){
+ index.get(e[0]).outs.push(e);index.get(e[1]).ins.push(e);total+=e[4];
+}
+for(const [n,t] of [[index.size,'个实体'],[total,'条边'],[data.total,'条入图告警']]){
+ const box=el('span','');box.append(el('b','num',num(n)),t);$('stats').append(box);
+}
+const rank=n=>n.ins.length+n.outs.length;
+if(data.facts?.low!==undefined){
+ const {low,bridges,mail}=data.facts;
+ $('facts').append('合并双向与重复边、忽略自环后，',
+   el('b','',(low*100/index.size).toFixed(2)+'%'),' 的实体只有一两个邻居（含上下文）。',
+   num(mail)+' 个进程键来自邮件登录。仅看行为边，',
+   el('b','',num(bridges)+' 个进程'),' 同时有入边和出边。');
+}
+const all=[...index.values()].sort((a,b)=>rank(b)-rank(a)||a.id-b.id);
+const sample=all.find(n=>n.kind==='Netflow'&&n.ins.length&&n.outs.length)
+ ||all.find(n=>n.ins.length&&n.outs.length)||all[0];
+let center=sample,kind='',page=0,sidePages=[0,0],historyIds=[];
+function title(n,box,compact){
+ box.style.setProperty('--ink',colors[n.kind]||'#25465e');
+ box.append(el('div','tag',n.kind+'   #'+n.id));
+ for(const text of n.parts)box.append(el('div',compact?'line ell':'line',text));
+ box.title=n.kind+' #'+n.id+' · '+n.name;
+}
+function pager(box,i,count,step,go){
+ const pages=Math.max(1,Math.ceil(count/step));
+ box.replaceChildren(btn('上一页',()=>go(i-1),i===0),el('span','',i+1+' / '+pages),btn('下一页',()=>go(i+1),i+1>=pages));
+}
+function list(){
+ const q=$('search').value.trim().toLowerCase();
+ const hits=all.filter(n=>(!kind||n.kind===kind)&&(/^#\d+$/.test(q)?'#'+n.id===q:n.query.includes(q)));
+ const box=$('hits');box.replaceChildren();
+ for(const n of hits.slice(page*7,page*7+7)){
+  const b=btn('',()=>select(n));b.className='hit'+(center===n?' active':'');title(n,b,true);box.append(b);
+ }
+ if(!hits.length)box.append(el('p','empty','没有匹配的实体'));
+ pager($('hitpage'),page,hits.length,7,p=>{page=p;list()});
+}
+function filters(){
+ $('kinds').replaceChildren();
+ for(const [k,count] of [['',index.size],...counts]){
+  const b=btn(k||'全部实体',()=>{
+   kind=k;page=0;$('search').value='';filters();list();
+   const first=all.find(n=>!kind||n.kind===kind);if(first) select(kind?first:sample);
+  });
+  b.append(el('small','',num(count)));if(kind===k)b.className='active';$('kinds').append(b);
+ }
+}
+function select(n,save=true){
+ if(save&&n!==center)historyIds.push(center.id);
+ center=n;sidePages=[0,0];list();draw();records(0);
+}
+function records(page){
+ const rows=data.records[center.id]||[],size=10;
+ $('records').hidden=center.kind!=='Process';
+ if($('records').hidden)return;
+ $('records').open=true;
+ $('recordTitle').textContent='进程关联告警 · '+num(rows.length)+' 条';
+ $('rows').replaceChildren();$('recordPage').replaceChildren();
+ for(const [aid,ts,action,label,serial,dup] of rows.slice(page*size,(page+1)*size)){
+  const tr=el('tr',''),utc=new Date(ts*1000).toISOString().slice(0,19).replace('T',' ');
+  for(const value of [utc,aid,data.actions[action]+(dup?'（副本 → '+dup+'）':''),label,serial??'—']){
+   tr.append(el('td','',value));
+  }
+  $('rows').append(tr);
+ }
+ if(rows.length>size)pager($('recordPage'),page,rows.length,size,records);
+}
+function examples(){
+ const ids=new Map();
+ for(const [id,rows] of Object.entries(data.records)){
+  const actions=new Set(rows.map(r=>data.actions[r[2]]));
+  if(['切换用户或会话','USER_AUTH','USER_ACCT','CRED_ACQ','USER_START'].every(k=>actions.has(k)))
+   ids.set('切换用户',id);
+  for(const label of ['邮件登录','DNS 转发']){
+   if(actions.has(label)&&!ids.has(label))ids.set(label,id);
+  }
+ }
+ const options=sample.kind==='Netflow'?[['网络四元组',sample.id]]:[['示例节点',sample.id]];
+ for(const [text,id] of options.concat([...ids])){
+  const opt=el('option','',text);opt.value=id;$('examples').append(opt);
+ }
+ $('examples').onchange=()=>{
+  const n=index.get(Number($('examples').value));if(!n)return;
+  $('examples').value='';kind='';page=0;$('search').value='';$('layer').value='all';filters();select(n);
+ };
+}
+function side(idx,edges){
+ const dst=idx===1,box=$(dst?'outgoing':'incoming');
+ box.replaceChildren();
+ box.append(el('h2','', (dst?'当前实体 → 目标':'来源 → 当前实体')+' · '+num(edges.length)+' 组'));
+ const body=el('div','stack');box.append(body);
+ const p=sidePages[idx],sorted=edges.slice().sort((a,b)=>b[4]-a[4]||a[3]-b[3]);
+ for(const e of sorted.slice(p*4,p*4+4)){
+  const n=index.get(e[dst?1:0]),b=btn('',()=>select(n));b.className='card';title(n,b,true);
+  const text=(e[3]?'上下文 · ':'行为 · ')+data.rels[e[2]]+' · '+num(e[4])+' 边'+(e[4]!==e[5]?' / '+num(e[5])+' 告警':'');
+  b.append(el('div','rel'+(e[3]?' bg':''),text));b.dataset.ctx=e[3];body.append(b);
+ }
+ if(!edges.length)body.append(el('p','empty',dst?'无出边':'无入边'));
+ if(edges.length>4){
+  const nav=el('div','page');box.append(nav);pager(nav,p,edges.length,4,v=>{sidePages[idx]=v;draw()});
+ }
+}
+function draw(){
+ $('back').disabled=!historyIds.length;
+ const filter=e=>$('layer').value==='all'||String(e[3])===$('layer').value;
+ const ins=center.ins.filter(filter),outs=center.outs.filter(filter);
+ const focus=$('focus');focus.replaceChildren();title(center,focus,false);
+ const sum=items=>num(items.reduce((s,e)=>s+e[4],0));
+ focus.append(el('div','sub',sum(ins)+' 入边  ·  '+sum(outs)+' 出边'));
+ side(0,ins);side(1,outs);requestAnimationFrame(lines);
+}
+function lines(){
+ const svg=$('lines');svg.replaceChildren();
+ if(!$('links').clientWidth)return;
+ const rect=$('stage').getBoundingClientRect(),c=$('focus').getBoundingClientRect();
+ for(const b of document.querySelectorAll('.card')){
+  const r=b.getBoundingClientRect(),left=r.left<c.left,a=left?r:c,d=left?c:r;
+  const x=a.right-rect.left,y=a.top+a.height/2-rect.top,X=d.left-rect.left-2,Y=d.top+d.height/2-rect.top,m=(x+X)/2;
+  const bg=b.dataset.ctx==='1',path=document.createElementNS('http://www.w3.org/2000/svg','path');
+  path.setAttribute('d','M'+x+' '+y+' C'+m+' '+y+' '+m+' '+Y+' '+X+' '+Y);
+  path.setAttribute('fill','none');path.setAttribute('stroke',bg?'#926422':'#148476');path.setAttribute('stroke-width','1.7');
+  if(bg)path.setAttribute('stroke-dasharray','5 4');
+  path.setAttribute('marker-end',bg?'url(#dash)':'url(#solid)');svg.append(path);
+ }
+}
+$('layer').onchange=()=>{sidePages=[0,0];draw()};
+$('search').oninput=()=>{page=0;list()};
+$('back').onclick=()=>select(index.get(historyIds.pop()),false);
+if(center){
+ examples();filters();list();draw();records(0);new ResizeObserver(lines).observe($('stage'));
+}else{$('stage').textContent='没有可显示的实体。';$('examples').disabled=$('back').disabled=true;}
+</script></body></html>
