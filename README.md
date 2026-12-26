@@ -16,6 +16,12 @@
 - 算法三为每条 WebShell 命令合并了四条路径，留下中心命令和四个 TLS 前驱。三条命令都没有后继。
 - 1 月 19 日沿用相同参数，4,614 条可评分告警中，单步评分筛掉 23 条，路径评分和近似校正均筛掉 22 条。
 
+## 为什么只筛掉 33 条
+
+1 月 18 日，417,902 条 Web 请求被记成同一种 IP 间的关系。由于将进程稳定性公式套用于 IP，这些请求单步得分全部为 1。再按共享 IP 和时间顺序连边、取最高路径分，任何一条候选路径里出现历史未见的关系，就足以使中心告警获得满分。
+
+[对照脚本](nodoze/fox_score_audit.py)固定主实验的历史频率、候选路径和 0.8 阈值，只将 IP 的 IN、OUT 设为 1。单步满分数从 423,715 降到 5,206，取最高路径分后又达到 423,593。这个对照用于定位原因，没有改变主实验。Fox 缺少完整的进程因果记录和人工核验的误报集，队列缩减比例不能直接与论文的误报筛除比例比较。
+
 ## 如何复跑
 
 使用 Python 3.10 或更高版本，只需要标准库。将 Fox 的 `fox_wazuh.json`、`fox_aminer.json` 和 `fox_alerts.txt` 放到 `nodoze/数据集_new/`。在仓库根目录依次运行以下命令。
@@ -23,6 +29,7 @@
 ```bash
 python3 -B nodoze/fox_entities.py
 python3 -B nodoze/fox_experiment.py
+python3 -B nodoze/fox_score_audit.py
 ```
 
 [建图程序](nodoze/fox_entities.py)提取五类实体。[实验脚本](nodoze/fox_experiment.py)用 2022 年 1 月 15、16 日建立历史库，用 17 日做长度校正对照，分别对 18 日和 19 日评分。日期按 UTC 切分，只在评分完成后用 `event_label` 核对结果。
@@ -32,6 +39,7 @@ python3 -B nodoze/fox_experiment.py
 | 文件 | 内容 |
 |---|---|
 | `experiment.json` | `with_web` 为主实验，`without_web` 为去掉推断的 Web 关系后的对照，`day19` 为次日复测 |
+| `score_audit.json` | 两天的满分原因、只取消 IP 权重的对照和事件标签统计 |
 | `excluded_2022-01-18.csv` | 主实验中路径评分筛掉的 33 条记录，附三种分数 |
 | `excluded_2022-01-19.csv` | 次日路径评分筛掉的 22 条记录，附三种分数 |
 
