@@ -2,7 +2,7 @@
 import unittest
 import random
 from fox_connectivity import connectivity
-from fox_experiment import GAP, SPAN, LIMIT, analyze, collapse, demo, stats
+from fox_experiment import GAP, SPAN, LIMIT, analyze, collapse, stats
 from nodoze import Event, Graph, History, algorithm1, algorithm3
 import sqlite3
 
@@ -40,10 +40,13 @@ class ExperimentTests(unittest.TestCase):
         self.assertFalse(scores[1]['prev'])
         self.assertFalse(scores[3]['prev'])
 
-    def test_demo(self):
-        values=demo()
-        self.assertAlmostEqual(values[2]['alerts'][0]['score'],.9808*.55/.664)
-        self.assertEqual(values[3]['alerts'][0]['graph_edges'],['a1','a2','aD','aE'])
+    def test_threshold_is_strict(self):
+        row=dict(single=.8,raw=.8,proxy=.8,prev=False,post=False,triple=False,
+                 raw_trimmed=False,proxy_trimmed=False)
+        out=stats([row,dict(row,raw=.80001)])
+        self.assertEqual(out['raw_kept'],1)
+        self.assertEqual(out['single_kept'],0)
+        self.assertEqual(out['proxy_flip'],1)
 
     def test_component_layers(self):
         db=sqlite3.connect(':memory:')

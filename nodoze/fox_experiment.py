@@ -3,6 +3,7 @@
 """
 from __future__ import annotations
 
+import csv
 import json
 import sqlite3
 from collections import Counter, defaultdict
@@ -10,26 +11,13 @@ from contextlib import closing
 from dataclasses import replace
 from datetime import datetime, timezone
 from math import prod
-from pathlib import Path
 
 from fox_entities import DEST, iter_events
-from nodoze import Event, Graph, History, algorithm1, algorithm2, algorithm3, run
+from nodoze import Event, Graph, History, algorithm1, algorithm2, algorithm3
 
 ORIGIN = int(datetime(2022, 1, 15, tzinfo=timezone.utc).timestamp())
 DAY, SPAN, LIMIT, GAP, THRESHOLD = 86400, 1800, 3, 0.05, 0.8
 INFERRED = 'Web 请求（服务端推断）'
-
-
-def demo():
-    data = json.loads(Path(__file__).with_name('demo.json').read_text(encoding='utf-8'))
-    results = {}
-    for k in (3, 2):
-        data['config']['baseline'] = k
-        trial = run(data)
-        results[k] = dict(means=trial['means'], factors=trial['factors'],
-                          alerts=[{n:rec[n] for n in ('alert','score','keep','graph_edges')}
-                                  for rec in trial['alerts']])
-    return results
 
 
 def collapse(events):
@@ -46,7 +34,7 @@ def collapse(events):
     return Graph(steps, SPAN), groups
 
 
-def _fit_day(db, include):
+def _fit_day(db, include, day):
     hist, proxy, active = [], [], []
     for e in iter_events(db,include_inferred=include):
         dt = e.time-ORIGIN
@@ -54,7 +42,7 @@ def _fit_day(db, include):
             hist.append(replace(e,time=dt))
         elif 2*DAY <= dt < 3*DAY:
             proxy.append(e)
-        elif 3*DAY <= dt < 4*DAY:
+        elif (day-15)*DAY <= dt < (day-14)*DAY:
             active.append(e)
     history=History(hist,2)
     control=Graph(proxy,SPAN)
@@ -129,19 +117,44 @@ def stats(samples):
     return c
 
 
-def evaluate(db, include):
-    history,fit,(graph,groups)=_fit_day(db,include)
+def evaluate(db, include, day=18, output_dir=None):
+    if day not in (18,19):
+        raise ValueError("诊断日仅支持 1 月 18 日和 19 日")
+    start=ORIGIN+(day-15)*DAY
+    history,fit,(graph,groups)=_fit_day(db,include,day)
     scores,examples,peak=analyze(graph,groups,history,fit['factors'])
     # 结果冻结后才读取 event_label，副本没有产生新的评分步骤。
     labels=dict(db.execute('SELECT aid,event_label FROM alerts WHERE ts>=? AND ts<?',
-                           (ORIGIN+3*DAY,ORIGIN+4*DAY)))
+                           (start,start+DAY)))
     by_lab=defaultdict(list)
     for aid,s in scores.items():
         by_lab[labels[aid]].append(s)
     records=Counter(labels.values())
     by_lab={lab:dict(records=n,scored=0)|dict(stats(by_lab[lab])) for lab,n in records.items()}
     web=[v for v in examples.values() if any(labels[i]=='webshell_cmd' for i in v['center'])]
-    return dict(include_inferred=include,fit=fit,test_steps=sum(map(len,groups.values())),
+    # 固定分数后核对判定变化。额外阈值只用于敏感性分析，不用于选择参数。
+    sensitivity=[]
+    for cut in (THRESHOLD,0.99,0.999):
+        for mode in ('single','raw','proxy'):
+            dropped=[i for i,s in scores.items() if s[mode]<=cut]
+            sensitivity.append(dict(above=cut,mode=mode,excluded=len(dropped),
+                                    named_excluded=sum(labels[i]!='-' for i in dropped)))
+    excluded=[aid for aid,s in scores.items() if s['raw']<=THRESHOLD]
+    removed=[]
+    by_action=Counter()
+    for i in sorted(excluded):
+        ts,action=db.execute('SELECT ts,action FROM alerts WHERE aid=?',(i,)).fetchone()
+        by_action[action]+=1
+        removed.append([i,datetime.fromtimestamp(ts,timezone.utc).isoformat(),labels[i],action,
+                        *(scores[i][m] for m in ('single','raw','proxy'))])
+    if include and output_dir is not None:
+        # 保存原始路径分不高于阈值的记录。仅写本地，不包含告警原文或端点。
+        with (output_dir/f'excluded_2022-01-{day}.csv').open('w',encoding='utf-8-sig',newline='') as stream:
+            writer=csv.writer(stream)
+            writer.writerow(['aid','time_utc','event_label','action','single','raw','proxy'])
+            writer.writerows(removed)
+    return dict(day=day,sensitivity=sensitivity,excluded_by_action=by_action,
+                include_inferred=include,fit=fit,test_steps=sum(map(len,groups.values())),
                 buckets=len(groups),raw_records=len(labels),summary=stats(scores.values()),
                 named=stats(s for i,s in scores.items() if labels[i]!='-'),
                 named_score_counts={k:Counter(str(round(s[k],8)) for i,s in scores.items() if labels[i]!='-')
@@ -153,9 +166,8 @@ def evaluate(db, include):
 
 def main():
     from fox_connectivity import connectivity
-    results={'config':dict(utc='2022-01',history=[15,16],proxy_reference=17,diagnostic=18,
-                           limit=LIMIT,seconds=SPAN,gap=GAP,keep_above=THRESHOLD),
-             'demo':demo()}
+    results={'config':dict(utc='2022-01',history=[15,16],proxy_reference=17,diagnostic=18,additional_day=19,
+                           limit=LIMIT,seconds=SPAN,gap=GAP,keep_above=THRESHOLD)}
     with closing(sqlite3.connect((DEST/'fox.sqlite3').resolve().as_uri()+'?mode=ro',uri=True)) as db:
         results['connectivity']=connectivity(db)
         results['coverage'] = dict(db.execute("""SELECT layer,count(DISTINCT aid) FROM edges GROUP BY layer"""))
@@ -164,8 +176,8 @@ def main():
             (ORIGIN+3*DAY, ORIGIN+4*DAY)).fetchone()[0]
         results['daily']=list(db.execute("""SELECT date(ts,'unixepoch') AS dt,count(*),sum(event_label<>'-'),
                                count(duplicate_of) FROM alerts GROUP BY dt"""))
-        for name,include in [('with_web',True),('without_web',False)]:
-            results[name]=evaluate(db,include)
+        for name,include,day in [('with_web',True,18),('without_web',False,18),('day19',True,19)]:
+            results[name]=evaluate(db,include,day,DEST)
             print(name,results[name]['summary'])
     target=DEST/'experiment.json'
     target.write_text(json.dumps(results,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')

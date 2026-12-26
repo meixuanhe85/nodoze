@@ -1,56 +1,50 @@
-# NoDoze 告警降噪算法复现
+# NoDoze 在 Fox 数据集上的复现
 
-这个项目用 Python 复现 [NoDoze（NDSS 2019）](https://www.ndss-symposium.org/wp-content/uploads/2019/02/ndss2019_03B-1-3_UlHassan_paper.pdf#page=7) 第六节的三个算法。重点是看一条告警怎样获得路径分、怎样校正长度偏差、最后为什么留下这些边。长度校正采用近似实现。
+**在 1 月 18 日的 423,764 条可评分告警中，单步评分、路径评分和近似长度校正筛掉的是同一批 33 条。** 按异常分严格大于 0.8 才保留的规则，调查队列缩减了 0.0078%。这 33 条的事件标签均为 `-`，无法核实其中有多少是真正的误报。
 
-**[阅读算法推导和完整实验结果](docs/reproduction.md)**
+[查看完整复现报告、各事件的评分覆盖情况和三条 WebShell 命令的调查路径](docs/reproduction.md)
 
-## 先跑一个能手算的例子
+## 实测结果
 
-在仓库根目录运行。需要 Python 3.10 或更新版本，只使用标准库。
-
-```bash
-python3 -B nodoze/nodoze.py --verbose
-python3 -B nodoze/nodoze.py --baseline 2 --verbose
-python3 -B -m unittest discover -s nodoze -p 'test_nodoze.py' -v
-```
-
-输入是 [模拟事件](nodoze/demo.json)。默认以 3 条边为基准，a2 的最高分为 0.9808，保留。b2 的最高分为 0.6640，过滤。改为 2 条边后，两者分别为 0.8124 和 0.5500。这里的 0.8 是演示阈值。完整输出写入本地的 `nodoze/demo.result.json` 和 `nodoze/demo.baseline2.result.json`。
-
-## 对照代码读算法
-
-| 入口 | 做什么 |
-|---|---|
-| [History](nodoze/nodoze.py#L22) | 按历史窗口统计关系出现次数，计算节点的入向和出向稳定性 |
-| [Graph.paths](nodoze/nodoze.py#L101) 和 [algorithm1](nodoze/nodoze.py#L138) | 向前、向后搜索经过告警的路径，沿路径连乘常规分，再用 1 减去乘积 |
-| [algorithm2](nodoze/nodoze.py#L154) | 用校准样本估计各长度均分，再按基准均分与当前均分之比缩放异常分 |
-| [algorithm3](nodoze/nodoze.py#L175) | 按分数降序选择路径，遇到第一个超过 0.05 的相邻分差就停止，合并选中的边 |
-| [run](nodoze/nodoze.py#L188) | 取最高校正分给告警排序，严格高于判定阈值才保留 |
-
-论文算法二没有展开 `GetDecayFromBaseline`，式（6）把因子放在常规分中。本项目直接缩放异常分，上限为 1。两种写法不等价。模拟样例用于检验计算过程，不能据此推断实际误报过滤率。
-
-## Fox 数据集实验
-
-2022 年 1 月 18 日，423,764 条独立告警有行为边并能评分。下表对同一批告警使用严格大于 0.8 的判定规则。
-
-| 方法 | 分数为 1 | 保留 | 筛掉 |
+| 1 月 18 日的评分方法 | 分数为 1 | 保留 | 筛掉 |
 |---|---:|---:|---:|
 | 单步评分 | 423,715 | 423,731 | 33 |
-| 最高路径分 | 423,719 | 423,731 | 33 |
-| 长度校正对照 | 2,022 | 423,731 | 33 |
+| 算法一，最高路径分 | 423,719 | 423,731 | 33 |
+| 算法一加算法二近似校正 | 2,022 | 423,731 | 33 |
 
-三组保留名单完全一致。校正后 419,894 条有事件名的可评分告警仍然同分。数据缺少已核验的误报集合，不能把筛掉的 33 条全部视为误报。这里仅用 17 日的可评分行为做近似校正对照。
+- 校正前，419,894 条可评分且带事件名的告警全部得到 1 分。校正后仍然同分，约为 0.998444。另有 18 条带事件名的告警没能构成行为边，未计入筛除数。
+- 算法三为每条 WebShell 命令合并了四条路径，留下中心命令和四个 TLS 前驱。三条命令都没有后继。
+- 1 月 19 日沿用相同参数，4,614 条可评分告警中，单步评分筛掉 23 条，路径评分和近似校正均筛掉 22 条。
 
-### 仅在已有数据时运行
+## 如何复跑
 
-将本地 Fox 的 `fox_wazuh.json`、`fox_aminer.json`、`fox_alerts.txt` 放到 `nodoze/数据集_new/`。图的边来自告警内容。程序只把 `event_label` 用于事后核对，未标明事件的记录单列。脚本针对这组数据的字段、顺序和日期设计。
+使用 Python 3.10 或更高版本，只需要标准库。将 Fox 的 `fox_wazuh.json`、`fox_aminer.json` 和 `fox_alerts.txt` 放到 `nodoze/数据集_new/`。在仓库根目录依次运行以下命令。
 
 ```bash
 python3 -B nodoze/fox_entities.py
 python3 -B nodoze/fox_experiment.py
-python3 -B -m unittest discover -s nodoze -v
 ```
 
-- [五类实体建图](nodoze/fox_entities.py)生成 SQLite 数据库、节点统计和可在本机打开的交互图。网络四元组的两段边在评分时算一次。
-- [连通性统计](nodoze/fox_connectivity.py)区分仅行为边和含上下文两种图。连通性与按时间接续分别计算。
-- [实验入口](nodoze/fox_experiment.py)生成 `output/fox/entities/experiment.json`。查看 `with_web.summary`、`with_web.named_score_counts` 和 `without_web.summary` 可以复核结果。
-- 全部 16 项测试包含 3 项依赖本地建图结果的检查。没有数据时自动跳过这 3 项。原始日志、数据库和图可能含有敏感信息，请勿提交。
+[建图程序](nodoze/fox_entities.py)提取五类实体。[实验脚本](nodoze/fox_experiment.py)用 2022 年 1 月 15、16 日建立历史库，用 17 日做长度校正对照，分别对 18 日和 19 日评分。日期按 UTC 切分，只在评分完成后用 `event_label` 核对结果。
+
+结果保存在 `output/fox/entities/`。
+
+| 文件 | 内容 |
+|---|---|
+| `experiment.json` | `with_web` 为主实验，`without_web` 为去掉推断的 Web 关系后的对照，`day19` 为次日复测 |
+| `excluded_2022-01-18.csv` | 主实验中路径评分筛掉的 33 条记录，附三种分数 |
+| `excluded_2022-01-19.csv` | 次日路径评分筛掉的 22 条记录，附三种分数 |
+
+## 对照代码读算法
+
+| 入口 | 计算方法 |
+|---|---|
+| [History](nodoze/nodoze.py#L22) | 按历史窗口统计关系出现次数，计算节点的入向和出向稳定性 |
+| [Graph.paths](nodoze/nodoze.py#L101) 和 [algorithm1](nodoze/nodoze.py#L138) | 向前、向后搜索经过告警的路径，沿路径连乘常规分，再用 1 减去乘积 |
+| [algorithm2](nodoze/nodoze.py#L154) | 用参考样本估计各长度均分，再按基准均分与当前均分之比缩放异常分 |
+| [algorithm3](nodoze/nodoze.py#L175) | 按分数降序选择路径，遇到第一个超过 0.05 的相邻分差就停止，合并选中的边 |
+| [analyze](nodoze/fox_experiment.py#L57) | 对同一条告警取最高分，比较单步、路径和校正结果 |
+
+[NoDoze 原论文（NDSS 2019）](https://www.ndss-symposium.org/wp-content/uploads/2019/02/ndss2019_03B-1-3_UlHassan_paper.pdf#page=8)没有展开算法二的 `GetDecayFromBaseline`。式（6）将因子放在常规分中，本项目直接缩放异常分，上限为 1。两种写法不等价。Fox 缺少已核验的误报集，因此将未校正的路径分作为主结果，近似校正只作对照。
+
+运行 `python3 -B -m unittest discover -s nodoze -p 'test_fox*.py' -v` 可检查建图和实验逻辑。原始日志、数据库、交互图和逐条明细均保留在本地。
